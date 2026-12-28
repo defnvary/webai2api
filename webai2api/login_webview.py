@@ -630,8 +630,18 @@ def cleanup_browser_residue(logger=None) -> dict:
     return {"ok": True, "removed": removed}
 
 
-def run_webview_login(acc_id: str) -> None:
+def run_webview_login(acc_id: str, *, gui: str | None = None) -> None:
     """在子进程里跑：打开内嵌浏览器，抓凭证，写状态。"""
+    if gui == "gtk":
+        from .platform.browser import select_backend
+
+        try:
+            select_backend(platform="linux")
+            # Pre-import: pywebview otherwise tries Qt when GTK initialization fails.
+            import webview.platforms.gtk  # noqa: F401
+        except (ImportError, ValueError, OSError):
+            write_state(acc_id, "error", "WebKitGTK unavailable: install GTK 3 and WebKit2GTK 4.1")
+            return
     import webview
 
     data_dir = user_data_dir()
@@ -652,6 +662,9 @@ def run_webview_login(acc_id: str) -> None:
             pass
 
     def _hook(exc_type, exc, tb):
+        if gui == "gtk":
+            _log(f"uncaught: {exc_type.__name__}")
+            return
         import traceback
         _log("uncaught: " + "".join(traceback.format_exception(exc_type, exc, tb)))
 
@@ -662,6 +675,11 @@ def run_webview_login(acc_id: str) -> None:
         pass
     _log(f"helper start acc={acc_id}")
     provider = acc.get("provider", "deepseek")
+    from .egress import normalize_egress
+    egress_mode = normalize_egress(str(acc.get("egress") or "system"))
+    if gui == "gtk" and egress_mode != "system":
+        write_state(acc_id, "error", "WebKitGTK sign-in only supports system proxy settings")
+        return
     caps = effective_caps(provider)
     state_only = caps.login_mode == "state_only"
     probe_js = (build_login_probe_js(load_login_probe_config(provider))
@@ -726,8 +744,6 @@ def run_webview_login(acc_id: str) -> None:
                 # 绝不允许旧 cookie/localStorage 残留导致登录页带出旧账号。
                 _purge_login_state(storage)
         storage.mkdir(parents=True, exist_ok=True)
-        from .egress import normalize_egress
-        egress_mode = normalize_egress(str(acc.get("egress") or "system"))
 
         # webview 创建/运行全程在 try 内：create_window 抛异常也必须走
         # finally 释放 profile 锁（此前在锁外创建，异常路径永远不释放）。
@@ -740,10 +756,19 @@ def run_webview_login(acc_id: str) -> None:
                 text_select=True,
             )
         except Exception as exc:  # noqa: BLE001
-            write_state(acc_id, "error", f"内置浏览器启动失败: {exc}")
+            if gui != "gtk":
+                write_state(acc_id, "error", f"内置浏览器启动失败: {exc}")
             raise
 
         done = {"v": False}
+
+        def evaluate(script: str):
+            # pywebview's GTK backend passes len(script) to WebKit, which
+            # expects UTF-8 bytes. ASCII-wrap non-ASCII source without changing
+            # its contents (e.g. Kimi/Qwen guest markers and the egress badge).
+            if gui == "gtk" and not script.isascii():
+                script = f"eval({json.dumps(script, ensure_ascii=True)})"
+            return window.evaluate_js(script)
 
         def _on_closed() -> None:
             _log(f"window closed (done={done['v']})")
@@ -776,7 +801,7 @@ def run_webview_login(acc_id: str) -> None:
                 if now - badge_injected > 5.0:
                     badge_injected = now
                     try:
-                        window.evaluate_js(_egress_badge_js(egress_mode))
+                        evaluate(_egress_badge_js(egress_mode))
                     except Exception:
                         pass
                 if state_only:
@@ -798,7 +823,7 @@ def run_webview_login(acc_id: str) -> None:
                         return
                     continue
                 try:
-                    val = window.evaluate_js(extract_js)
+                    val = evaluate(extract_js)
                 except Exception:
                     # 页面正在加载/重绘时 evaluate_js 会抛错；不要紧贴着重试
                     time.sleep(0.5)
@@ -846,7 +871,7 @@ def run_webview_login(acc_id: str) -> None:
                 for _ in range(3):
                     time.sleep(0.45)
                     try:
-                        _again = json.loads(window.evaluate_js(extract_js) or "{}")
+                        _again = json.loads(evaluate(extract_js) or "{}")
                     except Exception:
                         break
                     _cand = (_again.get("auth_token") or "").strip()
@@ -939,7 +964,7 @@ def run_webview_login(acc_id: str) -> None:
         # WebView2 通过 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS 接受额外命令行参数。
         with _WEBVIEW_PROXY_LOCK:
             prev_args = os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "")
-            extra = _webview_proxy_args(acc)
+            extra = _webview_proxy_args(acc) if gui is None else ""
             try:
                 if extra:
                     os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
@@ -949,10 +974,12 @@ def run_webview_login(acc_id: str) -> None:
                     # 一次性目录（InPrivate 下部分站点会拒绝登录），目录本身每次
                     # 都是新建的，用完即删，所以同样保证绝对干净。
                     _log("webview.start begin")
-                    webview.start(private_mode=False, storage_path=str(storage))
+                    gui_options = {"gui": gui} if gui else {}
+                    webview.start(private_mode=False, storage_path=str(storage), **gui_options)
                     _log("webview.start returned")
                 except Exception as exc:  # noqa: BLE001
-                    write_state(acc_id, "error", f"内置浏览器启动失败: {exc}")
+                    message = "WebKitGTK could not open the login window" if gui == "gtk" else f"内置浏览器启动失败: {exc}"
+                    write_state(acc_id, "error", message)
             finally:
                 if extra:
                     if prev_args:

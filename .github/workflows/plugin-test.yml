@@ -9,7 +9,10 @@ on:
 jobs:
   plugin:
     name: Plugin JS (Bun/Node host contract)
-    runs-on: windows-latest
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,10 +20,40 @@ jobs:
           node-version: "22"
       - name: Unit tests
         working-directory: plugin
-        run: node --test
+        run: node --test "test/*.test.mjs"
       - name: Host contract check
         working-directory: plugin
         run: node scripts/check-plugin.mjs
+
+  magpie-linux:
+    name: Magpie Linux x64 sidecar
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-venv python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 xvfb xauth
+          /usr/bin/python3 -m venv --system-site-packages .venv
+          .venv/bin/python -m pip install -e . pyinstaller
+      - name: Build and verify archive
+        run: bash plugin/scripts/build-sidecar.sh "$RUNNER_TEMP/magpie-sidecar"
+      - name: Offline sidecar and browser checks
+        run: |
+          WEBAI2API_PYTHON="$PWD/.venv/bin/python" node plugin/scripts/smoke-linux.mjs
+          bin="$RUNNER_TEMP/magpie-sidecar/dist/webai2api/webai2api"
+          node plugin/scripts/smoke-linux.mjs "$bin"
+          timeout 30s xvfb-run -a "$bin" --check-browser
+          timeout 30s xvfb-run -a .venv/bin/python plugin/scripts/smoke-linux-login.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: magpie-sidecar-linux-x64
+          path: |
+            ${{ runner.temp }}/magpie-sidecar/webai2api-sidecar-*-linux-x64.zip
+            ${{ runner.temp }}/magpie-sidecar/release-manifest.json
 
   sidecar:
     name: Sidecar Python (tool / auth / anthropic subset)

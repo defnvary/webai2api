@@ -226,6 +226,9 @@ def create_internal_router(
         ready = await run_in_threadpool(login_mgr.pending, platform)
         if ready:
             return {"ok": True, "session": ready, "account_id": ready, "reused": True}
+        reason = login_mgr.login_unavailable_reason(platform)
+        if reason:
+            return JSONResponse(status_code=503, content={"ok": False, "error": reason})
         acc = await run_in_threadpool(store.add_account, platform, name, {}, "")
         res = await run_in_threadpool(login_mgr.start, acc["id"])
         if not res.get("ok"):

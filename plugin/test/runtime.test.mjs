@@ -49,7 +49,10 @@ for (const choice of ["bin", "WEBAI2API_BIN", "WEBAI2API_PYTHON"]) {
     await runtime.getSidecar();
     assert.equal(commands.length, 1);
     assert.equal(commands[0][0], "explicit-sidecar");
-    if (choice === "WEBAI2API_PYTHON") assert.deepEqual(commands[0].slice(1, 3), ["-m", "webai2api"]);
+    if (choice === "WEBAI2API_PYTHON") {
+      const entry = process.platform === "linux" ? "webai2api.magpie_sidecar" : "webai2api";
+      assert.deepEqual(commands[0].slice(1, 3), ["-m", entry]);
+    }
   });
 }
 

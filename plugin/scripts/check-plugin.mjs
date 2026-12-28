@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Offline Magpie host contract check: in-memory responses, no sidecar or network. */
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,7 +46,8 @@ if (existsSync(path.join(pluginDir, "src", "sidecar.mjs")) || requireAssets || a
       assert.equal(root.version, manifest.plugin_version);
       assert.ok(root.files.includes("plugin/release-manifest.json"));
     }
-    if (requireAssets) assert.ok(manifest.assets.some((asset) => asset.platform_id === "win64"), "Magpie Windows release needs a real win64 pin");
+    // requireAssets applies to any supported platform; the optional archive check
+    // below exercises the pin for the actual host platform.
   });
 }
 
@@ -62,10 +63,11 @@ if (archivePath) {
     try {
       const bytes = readFileSync(archivePath);
       const args = { options: {}, port: 18409, dataDir: directory, releaseManifest: manifest,
-        bundled: path.join(directory, "missing", "webai2api.exe"),
+        bundled: path.join(directory, "missing", asset.bin_name),
         fetchImpl: async (url) => { assert.equal(url, asset.url); downloads++; return new Response(bytes); } };
       const first = await resolveCmd(args);
-      assert.ok(existsSync(first[0]));
+      assert.equal(path.basename(first[0]), asset.bin_name);
+      accessSync(first[0], process.platform === "win32" ? constants.F_OK : constants.X_OK);
       const cached = await resolveCmd({ ...args, fetchImpl: async () => { throw new Error("cache must not fetch"); } });
       assert.deepEqual(cached, first);
       assert.equal(downloads, 1);

@@ -139,6 +139,7 @@ class LoginManager:
         self.registry = registry
         self.logger = logger
         self.auto_discover = bool(auto_discover)
+        self.linux_magpie = False
         self._lock = threading.Lock()
         # 串行化同一管理器里的启动/删除，防止清理期间又拉起助手。
         self._operation_lock = threading.RLock()
@@ -188,9 +189,20 @@ class LoginManager:
         except Exception as exc:  # noqa: BLE001
             self.logger.warning("登录后自动发现模型失败（不影响账号可用）: %s", exc)
 
+    def login_unavailable_reason(self, provider: str) -> str:
+        if not self.linux_magpie:
+            return ""
+        if provider == "yuanbao":
+            return "Yuanbao requires the Windows WebView2 relay"
+        if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            return "WebKitGTK sign-in needs a graphical Linux session (DISPLAY or WAYLAND_DISPLAY)"
+        return ""
+
     def _helper_cmd(self, acc_id: str) -> list[str]:
         if getattr(sys, "frozen", False):
             return [sys.executable, "--login", acc_id]
+        if self.linux_magpie:
+            return [sys.executable, "-m", "webai2api.magpie_sidecar", "--login", acc_id]
         return [sys.executable, str(resource_path("run.py")), "--login", acc_id]
 
     def _kill_leftover_browsers(self, acc_id: str) -> None:
@@ -380,23 +392,27 @@ class LoginManager:
         helper_kw = _helper_kwargs()
         flags = helper_kw.get("creationflags", 0)
         try:
-            # 先尝试脱离 Magpie 的 Windows Job（Job 不允许时会拒绝），
-            # 不行就退回普通的独立进程。
-            try:
-                proc = subprocess.Popen(
-                    cmd,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    creationflags=flags | CREATE_BREAKAWAY_FROM_JOB if flags else 0,
-                    close_fds=True,
-                )
-            except (OSError, ValueError):
-                proc = subprocess.Popen(
-                    cmd,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    **helper_kw,
-                )
+            if self.linux_magpie:
+                proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                        start_new_session=True)
+            else:
+                # 先尝试脱离 Magpie 的 Windows Job（Job 不允许时会拒绝），
+                # 不行就退回普通的独立进程。
+                try:
+                    proc = subprocess.Popen(
+                        cmd,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        creationflags=flags | CREATE_BREAKAWAY_FROM_JOB if flags else 0,
+                        close_fds=True,
+                    )
+                except (OSError, ValueError):
+                    proc = subprocess.Popen(
+                        cmd,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        **helper_kw,
+                    )
         except Exception as exc:  # noqa: BLE001
             write_state(acc_id, "error", f"启动内置浏览器失败: {exc}")
             return {"ok": False, "error": f"启动内置浏览器失败: {exc}"}

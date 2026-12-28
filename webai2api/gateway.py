@@ -1858,11 +1858,16 @@ def _maybe_sync_models(store: Store, registry: ProviderRegistry, request: Reques
         use_default_remote = bool(
             request is not None and getattr(request.app.state, "remote_rules_default", False)
         )
-        catalog_sync.sync(
-            store,
-            registry,
-            force=force,
-            use_default_remote_rules=use_default_remote,
-        )
+        if request is not None and getattr(request.app.state, "catalog_remote_only", False):
+            from . import remote_catalog
+
+            remote_catalog.sync_if_enabled(store, force=force, use_default=use_default_remote)
+        else:
+            catalog_sync.sync(
+                store,
+                registry,
+                force=force,
+                use_default_remote_rules=use_default_remote,
+            )
     except Exception:  # noqa: BLE001
         pass

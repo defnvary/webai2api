@@ -165,14 +165,14 @@ _CURRENT: dict[str, dict[str, dict[str, Any]]] = {
         "desktop_package": {"status": "current", "level": "degraded", "note": "needs-runner"},
         "tray": {"status": "current", "level": "unsupported", "note": "backend_missing → run_tray 返回 False"},
         "autostart": {"status": "current", "level": "unsupported", "note": "xdg 占位降级"},
-        "browser_login": {"status": "current", "level": "degraded", "note": "WebKitGTK 单一路线；gi 缺失→engine_missing"},
+        "browser_login": {"status": "current", "level": "degraded", "note": "Magpie WebKitGTK 登录；需要图形会话及 GTK/WebKitGTK 系统依赖"},
         "profile_isolation": {"status": "current", "level": "degraded", "note": "待 runner"},
         "qwen_relay": {"status": "current", "level": "unsupported", "note": "gate_gl1_pending"},
         "qwen_direct": {"status": "current", "level": "degraded", "note": "未验证"},
         "yuanbao_relay": {"status": "current", "level": "unsupported", "note": "未实现"},
         "browser_egress": {"status": "current", "level": "degraded", "modes": ["system"]},
         "http_egress": {"status": "current", "level": "degraded", "modes": ["direct", "system", "custom"]},
-        "sidecar": {"status": "current", "level": "degraded", "note": "needs-runner"},
+        "sidecar": {"status": "current", "level": "supported", "platform_id": "linux-x64", "note": "Magpie 本地构建/源码；未发布自动下载资产"},
     },
 }
 

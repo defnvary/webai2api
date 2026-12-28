@@ -9,7 +9,7 @@ Use DeepSeek, GLM, Kimi, Qwen and Tencent Yuanbao web accounts in [Magpie](https
 ## Install & sign in
 
 **Published: plugin 0.5.0 / sidecar 0.3.0 / protocol 1.**
-Available from [GitHub Release](https://github.com/duruoxian/webai2api/releases/tag/plugin-v0.3.0) and [npm](https://www.npmjs.com/package/magpie-webai2api/v/0.5.0). Complete sidecar downloads currently cover **Windows x64** only; macOS/Linux binaries are not validated.
+Available from [GitHub Release](https://github.com/duruoxian/webai2api/releases/tag/plugin-v0.3.0) and [npm](https://www.npmjs.com/package/magpie-webai2api/v/0.5.0). Automatic sidecar downloads currently cover **Windows x64** only. For Linux x64, follow the [local install](#linux-x64-local-install) below.
 
 1. Install [Magpie](https://usemagpie.ai), then add the plugin:
    ```bash
@@ -24,6 +24,23 @@ The matching sidecar downloads and starts automatically. The plugin verifies its
 **Upgrading:** back up Magpie configuration and plugin data, update the existing entry, then refresh or restart Magpie. Do not add duplicate local-path entries. Source updates, published packages and the version actually loaded in your daily Magpie are separate states.
 
 Sign-ins survive restarts. If the waiting panel closes early, finish the login window and click **Sign in** again to claim the account without repeating the website login. An incompatible sidecar on the selected port must be stopped by its owner; the plugin never terminates an instance it does not own.
+
+## Linux x64 local install
+
+The Linux port is for the **Magpie plugin only**. The build target is Ubuntu 24.04 x64. The sidecar listens on `127.0.0.1:18321` by default and stores data under Magpie's plugin directory, not the desktop application's `data/`.
+
+From a checkout, with Node.js 22+ installed:
+
+```bash
+sudo apt install python3-venv python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
+/usr/bin/python3 -m venv --system-site-packages .venv
+.venv/bin/python -m pip install -e . pyinstaller
+WEBAI2API_BUILD_PYTHON="$PWD/.venv/bin/python" bash plugin/scripts/build-sidecar.sh
+```
+
+Configure the Magpie plugin's `bin` option to the absolute path `<build-output>/dist/webai2api/webai2api`, and set `download: false`. Keep the sibling `_internal/` directory with the executable. Then add the checkout with `magpie plugin add ./plugin` (or update its existing entry) and restart the Magpie host. Alternatively, set `WEBAI2API_BIN` in the host's environment. To run from source, skip the build and set `WEBAI2API_PYTHON` to the absolute path of `.venv/bin/python` in the Magpie host's environment before it starts.
+
+Sign-in uses WebKitGTK in a graphical Linux session. Run `<sidecar> --check-browser` to check GTK without visiting a website. DeepSeek, GLM, Kimi and Qwen use the existing sign-in flow; Qwen uses direct HTTP without the Windows browser relay. Yuanbao requires the Windows relay and cannot sign in on Linux. The sidecar can start without a display, but interactive sign-in cannot. Linux CI builds and checks artifacts offline; it does not publish a Linux download or validate live upstream sessions.
 
 ## Providers and models
 
@@ -112,6 +129,8 @@ whose website matches the model.
 | --- | --- | --- | --- |
 | `poolMode` | provider options (`共享账号池`) | `false` | Rotate all signed-in accounts for this website instead of pinning one. |
 | `port` | plugin options | `18321` | Loopback port for the sidecar. |
+| `bin` | plugin options | unset | Absolute path to a trusted local sidecar executable. |
+| `download` | plugin options | `true` | Allow downloading a pinned sidecar when no local override is configured. |
 | `loginTimeoutMs` | plugin options | `600000` | How long the plugin waits for a sign-in. The login window itself stays open for 30 minutes. |
 
 ## How it works
@@ -161,8 +180,7 @@ Then install the checkout directly:
 magpie plugin add ./plugin
 ```
 
-Without a bundled binary, set `WEBAI2API_BIN` (path to `webai2api.exe`) or `WEBAI2API_PYTHON`
-(Python interpreter; the plugin runs `python -m webai2api --headless`). These are trusted local development overrides, not verified release downloads.
+Without a bundled binary, set `WEBAI2API_BIN` to the local executable or `WEBAI2API_PYTHON` to the installed Python interpreter. On Linux the plugin starts `python -m webai2api.magpie_sidecar --headless`. These are trusted local development overrides, not verified release downloads.
 
 <details>
 <summary>Local host acceptance checks (developers)</summary>

@@ -284,7 +284,10 @@ export async function resolveCmd({
   if (options.command) return options.command;
   if (String(options.bin || "").trim()) return [String(options.bin).trim(), ...args];
   if (process.env.WEBAI2API_BIN) return [process.env.WEBAI2API_BIN, ...args];
-  if (process.env.WEBAI2API_PYTHON) return [process.env.WEBAI2API_PYTHON, "-m", "webai2api", ...args];
+  if (process.env.WEBAI2API_PYTHON) {
+    const entry = process.platform === "linux" ? "webai2api.magpie_sidecar" : "webai2api";
+    return [process.env.WEBAI2API_PYTHON, "-m", entry, ...args];
+  }
   if (!existsSync(bundled) && options.download === false) {
     throw new Error("找不到 sidecar：内置 bin 缺失且下载被关闭；请设置 WEBAI2API_BIN 或 WEBAI2API_PYTHON");
   }
